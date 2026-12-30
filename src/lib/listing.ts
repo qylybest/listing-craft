@@ -130,6 +130,12 @@ function phrases(text: string): string[] {
     .filter((part) => part.length >= 2);
 }
 
+function negatedPhrase(phrase: string): boolean {
+  const text = phrase.trim();
+  // 「Not dishwasher safe」拆成 dishwasher safe，贴出去就和卖家写的相反。
+  return /^(not|no|without|never|cannot|can't)\b/i.test(text) || /^(不能|不可|不要|没有|无法|不宜)/.test(text);
+}
+
 function tagCandidates(input: GenerateRequest): string[] {
   const limit = tagLimit(input.platform);
   const out: string[] = [];
@@ -152,6 +158,7 @@ function tagCandidates(input: GenerateRequest): string[] {
   push(input.productName);
 
   for (const phrase of phrases(input.details)) {
+    if (negatedPhrase(phrase)) continue;
     const words = cleanTag(phrase).split(" ").filter(Boolean);
     for (let i = 0; i < words.length - 1; i++) {
       const left = words[i];
