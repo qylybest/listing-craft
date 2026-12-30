@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ListingCraft
 
-## Getting Started
+把商品笔记生成可粘贴的 Etsy / Shopify 上架文案：标题、卖点、描述、标签和 Meta。
 
-First, run the development server:
+## 本地运行
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+打开 [http://localhost:3000](http://localhost:3000)。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+没有 `OPENAI_API_KEY` 时进入演示模式：
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- 只使用你填写的商品名、材质尺寸和受众
+- 不编造物流、包装、认证或折扣
+- 标签遵守 Etsy 20 字符 / Shopify 25 字符。超过长度的多词短语不会截成半截意思，例如不会把 made in small batches 收成 made in small。演示模式不会把「300 可微波」这类数字碎片拼成标签，也不会把逗号两边本来不相邻的词拼在一起，也不会把 and、for 这类虚词拼进标签。句末的句号不会留在标签里，中文句号两边的事实会拆成两条标签。说明里的英文不会再拆成 machine、food、inches 这种单独标签
+- 英文 Meta 标题只用卖家写下的商品名和材质，不会擅自加上 Handmade
+- 标题或 Meta 被截到字数上限时，不会停在 and、for 这类半截词上
+- 商品说明里已经写了受众时，标题和描述开头不再把同一受众再写一遍
+- 卖点里已经拆出的事实，不会再把整段说明重复写成一条卖点
+- 中文草稿里的英文受众会留空格，例如「适合 home cooks」，不会写成「适合home cooks」
+- 输出语言选 English 或 Chinese 时，演示草稿会用对应语言；其他语言目前仍用英文骨架，商品原文会保留
 
-## Learn More
+配置 API 后才会按所选语言做完整 AI 生成。接口兼容 OpenAI，默认示例见 `.env.example`。
 
-To learn more about Next.js, take a look at the following resources:
+## 收款
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`NEXT_PUBLIC_CHECKOUT_URL` 未配置时，页面会写明收款未开通，也不会用 3 次免费额度把生成锁死。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 草稿
 
-## Deploy on Vercel
+填写的商品笔记和最近一次生成结果会保存在当前浏览器。刷新页面后会恢复。点「Clear draft」可以清空。改平台、语气或输出语言后，上一份结果会清掉，需要重新生成，避免把 Etsy 标题直接贴到 Shopify。生成后再改商品笔记，页面会提示重新生成，并暂时关掉复制和下载。
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 批量导出
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+一次最多 20 个商品。超过 20 行，或某一行没有商品名时，页面会停下来说明原因，不会悄悄丢掉那一行。每行一个，用 `|` 或 Tab 分隔：
+
+```text
+商品名 | 材质尺寸和卖点 | 受众
+```
+
+生成后可以逐条复制整份 listing，也可以下载核对用 CSV，列包括标题、卖点、描述、标签和 Meta。这不是 Etsy 或 Shopify 的官方导入模板，发布前仍要逐条核对。
+
+## 平台限制
+
+| 平台 | 标题 | 标签 |
+| --- | --- | --- |
+| Etsy | 最多 140 字符 | 最多 13 个，每个最多 20 字符 |
+| Shopify | 最多 70 字符 | 最多 10 个，每个最多 25 字符 |
