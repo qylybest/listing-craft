@@ -628,7 +628,7 @@ export default function Home() {
                       Batch listings will appear here
                     </p>
                     <p className="text-xs text-stone-400 mt-1 max-w-sm">
-                      Paste one product per line, then download a review CSV after generation.
+                      Paste one product per line, then copy a listing or download a review CSV.
                     </p>
                   </div>
                 ) : (
@@ -662,16 +662,27 @@ export default function Home() {
                             <th className="px-3 py-2 font-medium">Product</th>
                             <th className="px-3 py-2 font-medium">Title</th>
                             <th className="px-3 py-2 font-medium">Tags</th>
+                            <th className="px-3 py-2 font-medium">Copy</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {batchRows.map((row) => (
-                            <tr key={row.productName} className="border-t border-stone-100 align-top">
+                          {batchRows.map((row, index) => (
+                            <tr key={`${row.productName}-${index}`} className="border-t border-stone-100 align-top">
                               <td className="px-3 py-2 font-medium text-stone-900">
                                 {row.productName}
                               </td>
                               <td className="px-3 py-2">{row.result.title}</td>
                               <td className="px-3 py-2">{row.result.tags.join(", ")}</td>
+                              <td className="px-3 py-2">
+                                <button
+                                  type="button"
+                                  disabled={stale}
+                                  onClick={() => copyText(`batch-${index}`, formatListing(row.result))}
+                                  className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
+                                >
+                                  {copiedKey === `batch-${index}` ? "Copied!" : "Copy listing"}
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
