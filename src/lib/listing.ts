@@ -244,3 +244,66 @@ export function formatListing(result: ListingResult): string {
     result.metaDescription,
   ].join("\n");
 }
+
+export interface BatchProduct {
+  productName: string;
+  details: string;
+  audience: string;
+}
+
+export const BATCH_LIMIT = 20;
+
+export function parseBatchNotes(text: string): BatchProduct[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.includes("\t") ? line.split("\t") : line.split("|");
+      return {
+        productName: (parts[0] || "").trim(),
+        details: (parts[1] || "").trim(),
+        audience: (parts.slice(2).join(" | ") || "").trim(),
+      };
+    })
+    .filter((item) => item.productName)
+    .slice(0, BATCH_LIMIT);
+}
+
+function csvCell(value: string): string {
+  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+export function listingsToCsv(
+  rows: Array<{ platform: Platform; productName: string; result: ListingResult }>,
+): string {
+  const header = [
+    "platform",
+    "product_name",
+    "title",
+    "bullets",
+    "description",
+    "tags",
+    "meta_title",
+    "meta_description",
+  ];
+  const lines = [
+    header.join(","),
+    ...rows.map((row) =>
+      [
+        row.platform,
+        row.productName,
+        row.result.title,
+        row.result.bullets.join(" | "),
+        row.result.description,
+        row.result.tags.join(", "),
+        row.result.metaTitle,
+        row.result.metaDescription,
+      ]
+        .map(csvCell)
+        .join(","),
+    ),
+  ];
+  return `\uFEFF${lines.join("\n")}\n`;
+}

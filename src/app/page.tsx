@@ -1,7 +1,15 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { formatListing, type ListingResult, type Platform, type Tone } from "@/lib/listing";
+import {
+  BATCH_LIMIT,
+  formatListing,
+  listingsToCsv,
+  parseBatchNotes,
+  type ListingResult,
+  type Platform,
+  type Tone,
+} from "@/lib/listing";
 
 const FREE_LIMIT = 3;
 const STORAGE_KEY = "listingcraft_free_used";
@@ -28,15 +36,21 @@ function readUsedCount() {
 
 export default function Home() {
   const [platform, setPlatform] = useState<Platform>("etsy");
+  const [mode, setMode] = useState<"single" | "batch">("single");
   const [productName, setProductName] = useState("");
   const [details, setDetails] = useState("");
   const [audience, setAudience] = useState("");
+  const [batchText, setBatchText] = useState("");
   const [tone, setTone] = useState<Tone>("warm-handmade");
   const [language, setLanguage] = useState("English");
 
   const [loading, setLoading] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ListingResult | null>(null);
+  const [batchRows, setBatchRows] = useState<
+    Array<{ productName: string; result: ListingResult }>
+  >([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const storedUsedCount = useSyncExternalStore(subscribeUsedCount, readUsedCount, () => 0);
   const [usedCount, setUsedCount] = useState<number | null>(null);
@@ -44,42 +58,105 @@ export default function Home() {
 
   const remaining = Math.max(0, FREE_LIMIT - currentUsed);
 
+  async function generateOne(input: {
+    productName: string;
+    details: string;
+    audience: string;
+  }): Promise<ListingResult> {
+    const res = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform,
+        productName: input.productName,
+        details: input.details,
+        audience: input.audience,
+        tone,
+        language,
+      }),
+    });
+    const data = (await res.json()) as ListingResult & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to generate listing.");
+    }
+    return data;
+  }
+
+  function bumpUsage(count: number) {
+    if (!checkoutReady || count <= 0) return;
+    const nextCount = currentUsed + count;
+    setUsedCount(nextCount);
+    window.localStorage.setItem(STORAGE_KEY, String(nextCount));
+  }
+
+  function downloadCsv(
+    rows: Array<{ productName: string; result: ListingResult }>,
+    filename: string,
+  ) {
+    const csv = listingsToCsv(
+      rows.map((row) => ({ platform, productName: row.productName, result: row.result })),
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
-    if (!productName.trim()) {
-      setError("Please enter a product name.");
-      return;
-    }
     if (checkoutReady && remaining <= 0) {
       setError("You've used all 3 free listings. Upgrade to Pro for unlimited listings.");
+      return;
+    }
+
+    if (mode === "batch") {
+      const products = parseBatchNotes(batchText);
+      if (products.length === 0) {
+        setError("Paste at least one product. Use one line per product: name | details | audience");
+        return;
+      }
+      if (checkoutReady && products.length > remaining) {
+        setError(`Only ${remaining} free generations left. Reduce the batch or upgrade to Pro.`);
+        return;
+      }
+
+      setLoading(true);
+      setError(null);
+      setBatchRows([]);
+      const rows: Array<{ productName: string; result: ListingResult }> = [];
+      try {
+        for (const [index, product] of products.entries()) {
+          setBatchProgress(`Generating ${index + 1} of ${products.length}`);
+          const listing = await generateOne(product);
+          rows.push({ productName: product.productName, result: listing });
+          setBatchRows([...rows]);
+        }
+        bumpUsage(rows.length);
+      } catch (err) {
+        setBatchRows(rows);
+        bumpUsage(rows.length);
+        setError(err instanceof Error ? err.message : "Something went wrong.");
+      } finally {
+        setBatchProgress(null);
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (!productName.trim()) {
+      setError("Please enter a product name.");
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          platform,
-          productName,
-          details,
-          audience,
-          tone,
-          language,
-        }),
-      });
-      const data = (await res.json()) as ListingResult & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to generate listing.");
-      }
+      const data = await generateOne({ productName, details, audience });
       setResult(data);
-      if (checkoutReady) {
-        const nextCount = currentUsed + 1;
-        setUsedCount(nextCount);
-        window.localStorage.setItem(STORAGE_KEY, String(nextCount));
-      }
+      bumpUsage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -98,12 +175,26 @@ export default function Home() {
   }
 
   function fillExample() {
+    setMode("single");
     setPlatform("etsy");
     setProductName("Speckled Ceramic Pour-Over Coffee Dripper");
     setDetails(
       "Wheel-thrown stoneware, matte cream glaze, fits standard V60 #02 paper filters, dishwasher safe, 4.5 inch diameter",
     );
     setAudience("specialty coffee lovers and minimalist kitchen owners");
+    setTone("warm-handmade");
+    setLanguage("English");
+  }
+
+  function fillBatchExample() {
+    setMode("batch");
+    setPlatform("etsy");
+    setBatchText(
+      [
+        "Speckled Ceramic Pour-Over Coffee Dripper | Wheel-thrown stoneware, matte cream glaze, fits standard V60 #02 paper filters, dishwasher safe, 4.5 inch diameter | specialty coffee lovers",
+        "Linen Apron with Front Pocket | Washed linen, adjustable neck strap, front pocket, natural oat color | home bakers and gift shoppers",
+      ].join("\n"),
+    );
     setTone("warm-handmade");
     setLanguage("English");
   }
@@ -174,11 +265,33 @@ export default function Home() {
                 <h2 className="font-semibold text-stone-900">Product Details</h2>
                 <button
                   type="button"
-                  onClick={fillExample}
+                  onClick={mode === "batch" ? fillBatchExample : fillExample}
                   className="text-xs text-orange-600 hover:text-orange-700 font-medium"
                 >
                   Load example
                 </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["single", "One product"],
+                    ["batch", "Batch CSV"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setMode(value)}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                      mode === value
+                        ? "border-orange-600 bg-orange-50 text-orange-700"
+                        : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
 
               {/* Platform Toggle */}
@@ -204,45 +317,67 @@ export default function Home() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Product Name *
-                </label>
-                <input
-                  type="text"
-                  value={productName}
-                  onChange={(e) => setProductName(e.target.value)}
-                  placeholder="e.g. Personalized Leather Keychain"
-                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
-                  required
-                />
-              </div>
+              {mode === "batch" ? (
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                    One product per line *
+                  </label>
+                  <textarea
+                    rows={8}
+                    value={batchText}
+                    onChange={(e) => setBatchText(e.target.value)}
+                    placeholder={"Product name | materials, size, features | audience"}
+                    className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
+                    required
+                  />
+                  <p className="mt-1.5 text-xs text-stone-500">
+                    Separate fields with | or a tab. Up to {BATCH_LIMIT} products. The CSV is
+                    for review and copy-paste, not an official Etsy or Shopify import file.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                      Product Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={productName}
+                      onChange={(e) => setProductName(e.target.value)}
+                      placeholder="e.g. Personalized Leather Keychain"
+                      className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
+                      required
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Materials, Size &amp; Key Features
-                </label>
-                <textarea
-                  rows={3}
-                  value={details}
-                  onChange={(e) => setDetails(e.target.value)}
-                  placeholder="e.g. Full-grain veg-tanned leather, brass clasp, custom initials up to 6 letters, gift box included"
-                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
-                />
-              </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                      Materials, Size &amp; Key Features
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={details}
+                      onChange={(e) => setDetails(e.target.value)}
+                      placeholder="e.g. Full-grain veg-tanned leather, brass clasp, custom initials up to 6 letters, gift box included"
+                      className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Target Audience (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={audience}
-                  onChange={(e) => setAudience(e.target.value)}
-                  placeholder="e.g. Father's Day shoppers, minimalist EDC fans"
-                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
-                />
-              </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 mb-1.5">
+                      Target Audience (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={audience}
+                      onChange={(e) => setAudience(e.target.value)}
+                      placeholder="e.g. Father's Day shoppers, minimalist EDC fans"
+                      className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -291,7 +426,11 @@ export default function Home() {
                 disabled={loading}
                 className="w-full rounded-xl bg-orange-600 px-4 py-3 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60 transition cursor-pointer"
               >
-                {loading ? "Crafting listing..." : "Generate Listing"}
+                {loading
+                  ? batchProgress || "Crafting listing..."
+                  : mode === "batch"
+                    ? "Generate batch"
+                    : "Generate Listing"}
               </button>
 
               <p className="text-center text-xs text-stone-500">
@@ -305,7 +444,62 @@ export default function Home() {
 
             {/* Output Panel */}
             <div className="lg:col-span-7 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm min-h-[480px]">
-              {!result ? (
+              {mode === "batch" ? (
+                batchRows.length === 0 ? (
+                  <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-center text-stone-400 px-6">
+                    <div className="h-12 w-12 rounded-2xl bg-stone-100 flex items-center justify-center text-stone-500 font-semibold mb-3">
+                      CSV
+                    </div>
+                    <p className="text-sm font-medium text-stone-600">
+                      Batch listings will appear here
+                    </p>
+                    <p className="text-xs text-stone-400 mt-1 max-w-sm">
+                      Paste one product per line, then download a review CSV after generation.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm font-medium text-stone-700">
+                        {batchRows.length} listing{batchRows.length === 1 ? "" : "s"} ready
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => downloadCsv(batchRows, `listingcraft-${platform}-batch.csv`)}
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                      >
+                        Download CSV
+                      </button>
+                    </div>
+                    <p className="text-xs text-stone-500">
+                      Review every row before publishing. This file is not an official shop
+                      import template.
+                    </p>
+                    <div className="overflow-x-auto rounded-lg border border-stone-200">
+                      <table className="min-w-full text-left text-xs text-stone-700">
+                        <thead className="bg-stone-50 text-stone-500">
+                          <tr>
+                            <th className="px-3 py-2 font-medium">Product</th>
+                            <th className="px-3 py-2 font-medium">Title</th>
+                            <th className="px-3 py-2 font-medium">Tags</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {batchRows.map((row) => (
+                            <tr key={row.productName} className="border-t border-stone-100 align-top">
+                              <td className="px-3 py-2 font-medium text-stone-900">
+                                {row.productName}
+                              </td>
+                              <td className="px-3 py-2">{row.result.title}</td>
+                              <td className="px-3 py-2">{row.result.tags.join(", ")}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )
+              ) : !result ? (
                 <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-center text-stone-400 px-6">
                   <div className="h-12 w-12 rounded-2xl bg-stone-100 flex items-center justify-center text-stone-500 font-semibold mb-3">
                     SEO
@@ -322,13 +516,27 @@ export default function Home() {
                 <div className="space-y-6">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-medium text-stone-700">Ready to paste</p>
-                    <button
-                      type="button"
-                      onClick={() => copyText("all", formatListing(result))}
-                      className="text-xs text-orange-600 hover:text-orange-700 font-medium"
-                    >
-                      {copiedKey === "all" ? "Copied listing!" : "Copy entire listing"}
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadCsv(
+                            [{ productName: productName || result.title, result }],
+                            `listingcraft-${platform}.csv`,
+                          )
+                        }
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                      >
+                        Download CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText("all", formatListing(result))}
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                      >
+                        {copiedKey === "all" ? "Copied listing!" : "Copy entire listing"}
+                      </button>
+                    </div>
                   </div>
 
                   {result.demo && (
@@ -480,6 +688,7 @@ export default function Home() {
                     <li>• {checkoutReady ? "3 free listing generations" : "Generation stays open until checkout is connected"}</li>
                     <li>• Etsy &amp; Shopify SEO templates</li>
                     <li>• 13-tag &amp; character-limit checks</li>
+                    <li>• Batch CSV export for up to 20 products</li>
                   </ul>
                 </div>
                 <a
@@ -504,7 +713,7 @@ export default function Home() {
                   <ul className="mt-4 space-y-2 text-sm text-stone-700">
                     <li>• Unlimited Etsy &amp; Shopify listings</li>
                     <li>• 6 output languages for international shops</li>
-                    <li>• Bulk CSV export (coming next)</li>
+                    <li>• Batch CSV export for up to 20 products</li>
                     <li>• Priority AI model access</li>
                   </ul>
                 </div>
