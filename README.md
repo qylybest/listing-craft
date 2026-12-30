@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ListingCraft
 
-## Getting Started
+把商品笔记生成可粘贴的 Etsy / Shopify 上架文案：标题、卖点、描述、标签和 Meta。
 
-First, run the development server:
+## 本地运行
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+打开 [http://localhost:3000](http://localhost:3000)。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+没有 `OPENAI_API_KEY` 时进入演示模式：
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- 只使用你填写的商品名、材质尺寸和受众
+- 不编造物流、包装、认证或折扣
+- 标签按单词截断，并遵守 Etsy 20 字符 / Shopify 25 字符
+- 输出语言选 English 或 Chinese 时，演示草稿会用对应语言；其他语言目前仍用英文骨架，商品原文会保留
 
-## Learn More
+配置 API 后才会按所选语言做完整 AI 生成。接口兼容 OpenAI，默认示例见 `.env.example`。
 
-To learn more about Next.js, take a look at the following resources:
+## 收款
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`NEXT_PUBLIC_CHECKOUT_URL` 未配置时，页面会写明收款未开通，也不会用 3 次免费额度把生成锁死。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 平台限制
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| 平台 | 标题 | 标签 |
+| --- | --- | --- |
+| Etsy | 最多 140 字符 | 最多 13 个，每个最多 20 字符 |
+| Shopify | 最多 70 字符 | 最多 10 个，每个最多 25 字符 |

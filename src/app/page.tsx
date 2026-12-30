@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { ListingResult, Platform, Tone } from "@/lib/listing";
+import { useState, useSyncExternalStore } from "react";
+import { formatListing, type ListingResult, type Platform, type Tone } from "@/lib/listing";
 
 const FREE_LIMIT = 3;
 const STORAGE_KEY = "listingcraft_free_used";
-const CHECKOUT_URL = process.env.NEXT_PUBLIC_CHECKOUT_URL || "#pricing";
+const CHECKOUT_URL = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "";
+const checkoutReady = /^https?:\/\//.test(CHECKOUT_URL);
 
 const TONES: Array<{ value: Tone; label: string }> = [
   { value: "warm-handmade", label: "Warm & Handmade" },
@@ -14,7 +15,16 @@ const TONES: Array<{ value: Tone; label: string }> = [
   { value: "playful", label: "Playful & Giftable" },
 ];
 
-const LANGUAGES = ["English", "Spanish", "French", "German", "Japanese"];
+const LANGUAGES = ["English", "Chinese", "Spanish", "French", "German", "Japanese"];
+
+function subscribeUsedCount() {
+  return () => {};
+}
+
+function readUsedCount() {
+  const saved = Number(window.localStorage.getItem(STORAGE_KEY) || "0");
+  return Number.isNaN(saved) ? 0 : saved;
+}
 
 export default function Home() {
   const [platform, setPlatform] = useState<Platform>("etsy");
@@ -28,14 +38,11 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ListingResult | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [usedCount, setUsedCount] = useState(0);
+  const storedUsedCount = useSyncExternalStore(subscribeUsedCount, readUsedCount, () => 0);
+  const [usedCount, setUsedCount] = useState<number | null>(null);
+  const currentUsed = usedCount ?? storedUsedCount;
 
-  useEffect(() => {
-    const saved = Number(window.localStorage.getItem(STORAGE_KEY) || "0");
-    if (!Number.isNaN(saved)) setUsedCount(saved);
-  }, []);
-
-  const remaining = Math.max(0, FREE_LIMIT - usedCount);
+  const remaining = Math.max(0, FREE_LIMIT - currentUsed);
 
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
@@ -43,7 +50,7 @@ export default function Home() {
       setError("Please enter a product name.");
       return;
     }
-    if (remaining <= 0) {
+    if (checkoutReady && remaining <= 0) {
       setError("You've used all 3 free listings. Upgrade to Pro for unlimited listings.");
       return;
     }
@@ -68,9 +75,11 @@ export default function Home() {
         throw new Error(data.error || "Failed to generate listing.");
       }
       setResult(data);
-      const nextCount = usedCount + 1;
-      setUsedCount(nextCount);
-      window.localStorage.setItem(STORAGE_KEY, String(nextCount));
+      if (checkoutReady) {
+        const nextCount = currentUsed + 1;
+        setUsedCount(nextCount);
+        window.localStorage.setItem(STORAGE_KEY, String(nextCount));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -78,10 +87,14 @@ export default function Home() {
     }
   }
 
-  function copyText(key: string, text: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1500);
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1500);
+    } catch {
+      setError("Copy failed. Select the text and copy it manually.");
+    }
   }
 
   function fillExample() {
@@ -101,26 +114,35 @@ export default function Home() {
     <div className="min-h-screen flex flex-col">
       {/* Header */}
       <header className="border-b border-stone-200 bg-white/80 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 font-semibold text-lg tracking-tight">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-white text-sm font-bold">
               LC
             </span>
             <span>ListingCraft</span>
           </div>
-          <nav className="flex items-center gap-6 text-sm text-stone-600">
+          <nav className="flex flex-wrap items-center gap-4 text-sm text-stone-600">
             <a href="#generator" className="hover:text-stone-900">
               Generator
             </a>
             <a href="#pricing" className="hover:text-stone-900">
               Pricing
             </a>
-            <a
-              href={CHECKOUT_URL}
-              className="rounded-lg bg-stone-900 px-3.5 py-2 text-white font-medium hover:bg-stone-800 transition"
-            >
-              Go Pro — $15/mo
-            </a>
+            {checkoutReady ? (
+              <a
+                href={CHECKOUT_URL}
+                className="rounded-lg bg-stone-900 px-3.5 py-2 text-white font-medium hover:bg-stone-800 transition"
+              >
+                Go Pro — $15/mo
+              </a>
+            ) : (
+              <a
+                href="#pricing"
+                className="rounded-lg border border-stone-300 px-3.5 py-2 text-stone-700 font-medium hover:bg-stone-50 transition"
+              >
+                Pro checkout not connected
+              </a>
+            )}
           </nav>
         </div>
       </header>
@@ -273,9 +295,11 @@ export default function Home() {
               </button>
 
               <p className="text-center text-xs text-stone-500">
-                {remaining > 0
-                  ? `${remaining} of ${FREE_LIMIT} free generations left`
-                  : "Free limit reached — upgrade to Pro for unlimited listings"}
+                {!checkoutReady
+                  ? "Checkout is not connected, so generation is not capped."
+                  : remaining > 0
+                    ? `${remaining} of ${FREE_LIMIT} free generations left`
+                    : "Free limit reached — upgrade to Pro for unlimited listings"}
               </p>
             </form>
 
@@ -296,11 +320,27 @@ export default function Home() {
                 </div>
               ) : (
                 <div className="space-y-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium text-stone-700">Ready to paste</p>
+                    <button
+                      type="button"
+                      onClick={() => copyText("all", formatListing(result))}
+                      className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                    >
+                      {copiedKey === "all" ? "Copied listing!" : "Copy entire listing"}
+                    </button>
+                  </div>
+
                   {result.demo && (
                     <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-800">
-                      Demo Mode: Set <code className="font-mono">OPENAI_API_KEY</code> in{" "}
-                      <code className="font-mono">.env.local</code> to switch to live AI
-                      generation.
+                      Demo mode uses only the notes you entered. It does not invent shipping,
+                      packaging, or certification claims.{" "}
+                      {language === "English" || language === "Chinese"
+                        ? `This draft is written in ${language}.`
+                        : "This draft skeleton is in English; your product words are kept as written."}{" "}
+                      Set <code className="font-mono">OPENAI_API_KEY</code> in{" "}
+                      <code className="font-mono">.env.local</code> for live AI generation
+                      {language !== "English" ? ` in ${language}` : ""}.
                     </div>
                   )}
 
@@ -372,7 +412,9 @@ export default function Home() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                        SEO Tags ({result.tags.length})
+                        SEO Tags ({result.tags.length}
+                        {platform === "etsy" ? "/13" : ""}, max {platform === "etsy" ? 20 : 25}{" "}
+                        chars)
                       </span>
                       <button
                         type="button"
@@ -388,7 +430,7 @@ export default function Home() {
                           key={i}
                           className="rounded-full bg-orange-50 border border-orange-200 px-2.5 py-1 text-xs text-orange-800"
                         >
-                          {tag}
+                          {tag} · {tag.length}
                         </span>
                       ))}
                     </div>
@@ -435,7 +477,7 @@ export default function Home() {
                   <h3 className="font-semibold text-lg">Starter</h3>
                   <p className="mt-2 text-3xl font-bold">$0</p>
                   <ul className="mt-4 space-y-2 text-sm text-stone-600">
-                    <li>• 3 free listing generations</li>
+                    <li>• {checkoutReady ? "3 free listing generations" : "Generation stays open until checkout is connected"}</li>
                     <li>• Etsy &amp; Shopify SEO templates</li>
                     <li>• 13-tag &amp; character-limit checks</li>
                   </ul>
@@ -461,17 +503,25 @@ export default function Home() {
                   </p>
                   <ul className="mt-4 space-y-2 text-sm text-stone-700">
                     <li>• Unlimited Etsy &amp; Shopify listings</li>
-                    <li>• 5 output languages for international shops</li>
+                    <li>• 6 output languages for international shops</li>
                     <li>• Bulk CSV export (coming next)</li>
                     <li>• Priority AI model access</li>
                   </ul>
                 </div>
-                <a
-                  href={CHECKOUT_URL}
-                  className="mt-6 block text-center rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 transition"
-                >
-                  Upgrade to Pro
-                </a>
+                {checkoutReady ? (
+                  <a
+                    href={CHECKOUT_URL}
+                    className="mt-6 block text-center rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 transition"
+                  >
+                    Upgrade to Pro
+                  </a>
+                ) : (
+                  <p className="mt-6 rounded-xl border border-orange-200 bg-white px-3 py-2.5 text-center text-sm text-stone-700">
+                    Payment is not connected yet. Set{" "}
+                    <code className="font-mono">NEXT_PUBLIC_CHECKOUT_URL</code> to enable Pro
+                    checkout.
+                  </p>
+                )}
               </div>
             </div>
           </div>

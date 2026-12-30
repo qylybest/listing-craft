@@ -21,9 +21,49 @@ export interface ListingResult {
   demo?: boolean;
 }
 
+export function titleLimit(platform: Platform): number {
+  return platform === "etsy" ? 140 : 70;
+}
+
+export function tagLimit(platform: Platform): number {
+  return platform === "etsy" ? 20 : 25;
+}
+
+export function fitToLimit(text: string, limit: number): string {
+  const trimmed = text.trim().replace(/\s+/g, " ");
+  if (trimmed.length <= limit) return trimmed;
+  const cut = trimmed.slice(0, limit);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > limit * 0.5 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+function cleanTag(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s.-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function normalizeTags(tags: string[], platform: Platform): string[] {
+  const limit = tagLimit(platform);
+  const want = platform === "etsy" ? 13 : 10;
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of tags) {
+    const tag = fitToLimit(cleanTag(raw), limit);
+    if (tag && !seen.has(tag)) {
+      seen.add(tag);
+      normalized.push(tag);
+    }
+    if (normalized.length >= want) break;
+  }
+  return normalized;
+}
+
 export function buildPrompts(input: GenerateRequest): { system: string; user: string } {
   const isEtsy = input.platform === "etsy";
-  const titleLimit = isEtsy ? 140 : 70;
+  const titleMax = titleLimit(input.platform);
   const tagRule = isEtsy
     ? "Exactly 13 Etsy SEO tags, each 20 characters or fewer, lowercase, multi-word long-tail phrases."
     : "8 to 10 high-intent Shopify SEO tags, each 25 characters or fewer, lowercase.";
@@ -34,12 +74,13 @@ export function buildPrompts(input: GenerateRequest): { system: string; user: st
     '{"title": string, "bullets": string[], "description": string, "tags": string[], "metaTitle": string, "metaDescription": string}',
     `Rules:`,
     `- Write everything in ${input.language}.`,
-    `- "title": high-converting SEO title, strictly <= ${titleLimit} characters.`,
+    `- "title": high-converting SEO title, strictly <= ${titleMax} characters.`,
     `- "bullets": exactly 5 concise benefit-driven bullet points (no leading bullet symbols).`,
     `- "description": engaging product description in 3 short paragraphs (hook & use-case, craftsmanship/specs, gift/care & CTA).`,
     `- "tags": ${tagRule}`,
     `- "metaTitle": <= 60 characters.`,
     `- "metaDescription": <= 155 characters.`,
+    `- Use only facts the seller provided. Do not invent materials, sizes, shipping speed, packaging, certifications, or discounts.`,
   ].join("\n");
 
   const user = [
@@ -55,53 +96,151 @@ export function buildPrompts(input: GenerateRequest): { system: string; user: st
   return { system, user };
 }
 
+function phrases(text: string): string[] {
+  return text
+    .split(/[,，、;/|]| and | with /i)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 2);
+}
+
+function tagCandidates(input: GenerateRequest): string[] {
+  const limit = tagLimit(input.platform);
+  const out: string[] = [];
+  const push = (raw: string) => {
+    const cleaned = cleanTag(raw);
+    if (cleaned.length >= 2 && cleaned.length <= limit) out.push(cleaned);
+    else if (cleaned.length > limit) {
+      const fitted = fitToLimit(cleaned, limit);
+      if (fitted.length >= 2) out.push(fitted);
+    }
+  };
+
+  for (const phrase of phrases(input.details)) push(phrase);
+  const nameWords = cleanTag(input.productName).split(" ").filter(Boolean);
+  for (let size = 3; size >= 2; size--) {
+    for (let i = 0; i <= nameWords.length - size; i++) {
+      push(nameWords.slice(i, i + size).join(" "));
+    }
+  }
+  for (const phrase of phrases(input.audience || "")) push(phrase);
+  push(input.productName);
+
+  const detailWords = cleanTag(input.details)
+    .split(" ")
+    .filter((word) => word.length >= 3);
+  for (let i = 0; i < detailWords.length - 1; i++) {
+    push(`${detailWords[i]} ${detailWords[i + 1]}`);
+  }
+  for (const word of [...nameWords, ...detailWords]) {
+    if (word.length >= 4) push(word);
+  }
+  return out;
+}
+
+function pickTitle(candidates: string[], limit: number): string {
+  const cleaned = candidates.map((item) => item.trim()).filter(Boolean);
+  for (const candidate of cleaned) {
+    if (candidate.length <= limit) return candidate;
+  }
+  return fitToLimit(cleaned[0] || "", limit);
+}
+
 export function buildDemoListing(input: GenerateRequest): ListingResult {
-  const name = input.productName.trim() || "Handmade Ceramic Mug";
-  const audience = input.audience?.trim() || "everyday coffee lovers";
+  const name = input.productName.trim() || "Handmade product";
+  const details = input.details.trim();
+  const audience = input.audience?.trim();
+  const facts = phrases(details);
   const isEtsy = input.platform === "etsy";
+  const titleMax = titleLimit(input.platform);
+  const firstFact = facts[0] || "";
 
-  const title = isEtsy
-    ? `${name} | Handcrafted Gift for ${audience} | Minimalist Home Decor & Everyday Essential`.slice(0, 140)
-    : `${name} — Crafted for ${audience}`.slice(0, 70);
+  const chinese = /^(chinese|中文|zh)/i.test(input.language);
+  const title = pickTitle(
+    chinese
+      ? [
+          audience && firstFact ? `${name}，适合${audience}，${firstFact}` : "",
+          firstFact ? `${name}，${firstFact}` : "",
+          audience ? `${name}，适合${audience}` : "",
+          name,
+        ]
+      : [
+          audience && firstFact ? `${name} for ${audience}, ${firstFact}` : "",
+          firstFact ? `${name}, ${firstFact}` : "",
+          audience ? `${name} for ${audience}` : "",
+          name,
+        ],
+    titleMax,
+  );
 
-  const rawTags = [
-    name.toLowerCase().slice(0, 20),
-    "handmade gift",
-    "minimalist decor",
-    "small batch",
-    "gift for her",
-    "gift for him",
-    "housewarming gift",
-    "everyday essential",
-    "artisan made",
-    "modern home",
-    "aesthetic gift",
-    "boutique find",
-    "unique present",
-  ];
+  const bullets = (
+    chinese
+      ? [
+          firstFact ? `${name}：${firstFact}` : name,
+          facts[1] || (audience ? `适合${audience}` : name),
+          facts[2] || (details ? fitToLimit(details, 90) : "发布前请补上材质、尺寸和保养说明"),
+          facts[3] || (audience ? `给${audience}的实用选择` : "发布前请核对上面的商品信息"),
+          facts[4] || "这份草稿只用了你填写的内容。和店铺不符的句子请改掉。",
+        ]
+      : [
+          firstFact ? `${name}: ${firstFact}` : name,
+          facts[1] || (audience ? `Made with ${audience} in mind` : `Listed as ${name}`),
+          facts[2] || (details ? fitToLimit(details, 90) : "Add materials, size, and care notes before publishing"),
+          facts[3] || (audience ? `A practical choice for ${audience}` : "Check the details above before you publish"),
+          facts[4] || "This draft only uses the notes you entered. Edit anything that is not true for your shop.",
+        ]
+  ).map((line) => fitToLimit(line, 120));
 
-  const tags = (isEtsy ? rawTags : rawTags.slice(0, 9)).map((t) => t.slice(0, 20));
+  const description = (
+    chinese
+      ? [
+          audience ? `${name}，适合${audience}。` : `${name}。`,
+          details ? `卖家提供的信息：${details}。` : "卖家还没有补充材质、尺寸或保养说明。",
+          "发布前请核对每一条事实。这份草稿不会添加物流、包装或认证说法。",
+        ]
+      : [
+          audience ? `${name} is for ${audience}.` : `${name}.`,
+          details
+            ? `Details from the seller: ${details}.`
+            : "The seller has not added materials, size, or care notes yet.",
+          "Please confirm every fact before publishing. This draft does not add shipping, packaging, or certification claims.",
+        ]
+  ).join("\n\n");
+
+  const tags = normalizeTags(tagCandidates(input), input.platform);
+  const metaTitle = fitToLimit(chinese ? name : isEtsy ? `${name} | Handmade` : name, 60);
+  const metaDescription = fitToLimit(
+    details
+      ? chinese
+        ? `${name}。${details}`
+        : `${name}. ${details}`
+      : chinese
+        ? `${name}。发布前请核对卖家填写的信息。`
+        : `${name}. Review the seller notes before publishing.`,
+    155,
+  );
 
   return {
     title,
-    bullets: [
-      `Thoughtfully designed ${name} tailored for ${audience}`,
-      "Built for daily durability with a clean, timeless finish that elevates any space",
-      "Ready-to-gift presentation — ideal for birthdays, housewarmings, and holidays",
-      "Small-batch quality check ensures consistent texture, fit, and finish",
-      "Easy care and fast dispatch with protective eco-friendly packaging",
-    ],
-    description: [
-      `Meet the ${name} — made to turn ordinary routines into moments you actually look forward to. Whether you're treating yourself or shopping for ${audience}, this piece balances clean aesthetics with practical everyday use.`,
-      `Key details: ${input.details.trim() || "Crafted with carefully selected materials for long-lasting comfort and style."} Every order is inspected by hand before leaving our studio so it arrives looking just as crisp as the photos.`,
-      `Looking for a thoughtful gift? Add a gift note at checkout and we'll pack it with care. Tap "Add to Cart" today to reserve yours from our current batch.`,
-    ].join("\n\n"),
+    bullets,
+    description,
     tags,
-    metaTitle: `${name} | Shop ${isEtsy ? "Handmade" : "Online"}`.slice(0, 60),
-    metaDescription: `Discover ${name} crafted for ${audience}. High-converting design, quality materials, and fast shipping.`.slice(
-      0,
-      155,
-    ),
+    metaTitle,
+    metaDescription,
     demo: true,
   };
+}
+
+export function formatListing(result: ListingResult): string {
+  return [
+    result.title,
+    "",
+    ...result.bullets.map((bullet) => `• ${bullet}`),
+    "",
+    result.description,
+    "",
+    result.tags.join(", "),
+    "",
+    result.metaTitle,
+    result.metaDescription,
+  ].join("\n");
 }

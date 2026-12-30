@@ -2,33 +2,14 @@ import { NextResponse } from "next/server";
 import {
   buildDemoListing,
   buildPrompts,
+  fitToLimit,
+  normalizeTags,
+  titleLimit,
   type GenerateRequest,
   type ListingResult,
   type Platform,
   type Tone,
 } from "@/lib/listing";
-
-function fitToLimit(text: string, limit: number): string {
-  const trimmed = text.trim();
-  if (trimmed.length <= limit) return trimmed;
-  const cut = trimmed.slice(0, limit);
-  const lastSpace = cut.lastIndexOf(" ");
-  return (lastSpace > limit * 0.5 ? cut.slice(0, lastSpace) : cut).trim();
-}
-
-function normalizeTags(tags: string[], platform: Platform): string[] {
-  const limit = platform === "etsy" ? 20 : 25;
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const raw of tags) {
-    const tag = fitToLimit(raw.toLowerCase(), limit);
-    if (tag && !seen.has(tag)) {
-      seen.add(tag);
-      normalized.push(tag);
-    }
-  }
-  return normalized;
-}
 
 const VALID_PLATFORMS: Platform[] = ["etsy", "shopify"];
 const VALID_TONES: Tone[] = [
@@ -113,7 +94,7 @@ export async function POST(req: Request) {
 
     const parsed = JSON.parse(rawContent) as ListingResult;
     return NextResponse.json({
-      title: fitToLimit(String(parsed.title ?? ""), input.platform === "etsy" ? 140 : 70),
+      title: fitToLimit(String(parsed.title ?? ""), titleLimit(input.platform)),
       bullets: Array.isArray(parsed.bullets) ? parsed.bullets.map(String) : [],
       description: String(parsed.description ?? ""),
       tags: normalizeTags(
