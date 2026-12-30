@@ -29,12 +29,33 @@ export function tagLimit(platform: Platform): number {
   return platform === "etsy" ? 20 : 25;
 }
 
+const TRAILING_WORDS = new Set([
+  "and",
+  "or",
+  "for",
+  "with",
+  "the",
+  "a",
+  "an",
+  "of",
+  "to",
+  "in",
+  "on",
+  "at",
+  "by",
+  "from",
+]);
+
 export function fitToLimit(text: string, limit: number): string {
   const trimmed = text.trim().replace(/\s+/g, " ");
   if (trimmed.length <= limit) return trimmed;
   const cut = trimmed.slice(0, limit);
   const lastSpace = cut.lastIndexOf(" ");
-  return (lastSpace > limit * 0.5 ? cut.slice(0, lastSpace) : cut).trim();
+  const parts = (lastSpace > limit * 0.5 ? cut.slice(0, lastSpace) : cut).trim().split(" ");
+  while (parts.length > 1 && TRAILING_WORDS.has(parts[parts.length - 1].toLowerCase())) {
+    parts.pop();
+  }
+  return parts.join(" ");
 }
 
 function cleanTag(raw: string): string {
@@ -119,7 +140,9 @@ function tagCandidates(input: GenerateRequest): string[] {
   const nameWords = cleanTag(input.productName).split(" ").filter(Boolean);
   for (let size = 3; size >= 2; size--) {
     for (let i = 0; i <= nameWords.length - size; i++) {
-      push(nameWords.slice(i, i + size).join(" "));
+      const gram = nameWords.slice(i, i + size);
+      if (gram.some((word) => TRAILING_WORDS.has(word))) continue;
+      push(gram.join(" "));
     }
   }
   for (const phrase of phrases(input.audience || "")) push(phrase);
@@ -128,13 +151,17 @@ function tagCandidates(input: GenerateRequest): string[] {
   const detailWords = cleanTag(input.details)
     .split(" ")
     .filter((word) => word.length >= 3);
-  for (let i = 0; i < detailWords.length - 1; i++) {
-    const left = detailWords[i];
-    const right = detailWords[i + 1];
-    const numeric = (word: string) => /^\d+([.-]\d+)?$/.test(word);
-    const cjk = (word: string) => /\p{Script=Han}/u.test(word);
-    if (numeric(left) || numeric(right) || (cjk(left) && cjk(right))) continue;
-    push(`${left} ${right}`);
+  for (const phrase of phrases(input.details)) {
+    const words = cleanTag(phrase).split(" ").filter(Boolean);
+    for (let i = 0; i < words.length - 1; i++) {
+      const left = words[i];
+      const right = words[i + 1];
+      const numeric = (word: string) => /^\d+([.-]\d+)?$/.test(word);
+      const cjk = (word: string) => /\p{Script=Han}/u.test(word);
+      if (left.length < 3 || right.length < 3) continue;
+      if (numeric(left) || numeric(right) || (cjk(left) && cjk(right))) continue;
+      push(`${left} ${right}`);
+    }
   }
   for (const word of [...nameWords, ...detailWords]) {
     if (word.length >= 4) push(word);
@@ -151,11 +178,10 @@ function pickTitle(candidates: string[], limit: number): string {
 }
 
 export function buildDemoListing(input: GenerateRequest): ListingResult {
-  const name = input.productName.trim() || "Handmade product";
+  const name = input.productName.trim() || "Product";
   const details = input.details.trim();
   const audience = input.audience?.trim();
   const facts = phrases(details);
-  const isEtsy = input.platform === "etsy";
   const titleMax = titleLimit(input.platform);
   const firstFact = facts[0] || "";
 
@@ -212,7 +238,8 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
   ).join("\n\n");
 
   const tags = normalizeTags(tagCandidates(input), input.platform);
-  const metaTitle = fitToLimit(chinese ? name : isEtsy ? `${name} | Handmade` : name, 60);
+  const metaWithFact = firstFact ? `${name} | ${firstFact}` : name;
+  const metaTitle = fitToLimit(metaWithFact.length <= 60 ? metaWithFact : name, 60);
   const metaDescription = fitToLimit(
     details
       ? chinese

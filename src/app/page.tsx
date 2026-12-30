@@ -747,9 +747,7 @@ export default function Home() {
                       {language === "English" || language === "Chinese"
                         ? `This draft is written in ${language}.`
                         : "This draft skeleton is in English; your product words are kept as written."}{" "}
-                      Set <code className="font-mono">OPENAI_API_KEY</code> in{" "}
-                      <code className="font-mono">.env.local</code> for live AI generation
-                      {language !== "English" ? ` in ${language}` : ""}.
+                      Live AI generation is not connected, so edit anything that is not ready to paste.
                     </div>
                   )}
 
@@ -917,9 +915,9 @@ export default function Home() {
                   </p>
                   <ul className="mt-4 space-y-2 text-sm text-stone-700">
                     <li>• Unlimited Etsy &amp; Shopify listings</li>
-                    <li>• 6 output languages for international shops</li>
+                    <li>• English and Chinese listing drafts</li>
                     <li>• Batch CSV export for up to 20 products</li>
-                    <li>• Priority AI model access</li>
+                    <li>• Live AI generation is not connected yet</li>
                   </ul>
                 </div>
                 {checkoutReady ? (
@@ -931,9 +929,7 @@ export default function Home() {
                   </a>
                 ) : (
                   <p className="mt-6 rounded-xl border border-orange-200 bg-white px-3 py-2.5 text-center text-sm text-stone-700">
-                    Payment is not connected yet. Set{" "}
-                    <code className="font-mono">NEXT_PUBLIC_CHECKOUT_URL</code> to enable Pro
-                    checkout.
+                    Payment is not connected yet. You can keep generating listings without upgrading.
                   </p>
                 )}
               </div>
