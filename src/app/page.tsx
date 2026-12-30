@@ -398,7 +398,10 @@ export default function Home() {
                     <button
                       key={p}
                       type="button"
-                      onClick={() => updateDraft({ platform: p })}
+                      onClick={() => {
+                        if (p === platform) return;
+                        updateDraft({ platform: p, result: null, batchRows: [] });
+                      }}
                       className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition ${
                         platform === p
                           ? "border-orange-600 bg-orange-50 text-orange-700"
@@ -481,7 +484,13 @@ export default function Home() {
                   </label>
                   <select
                     value={tone}
-                    onChange={(e) => updateDraft({ tone: e.target.value as Tone })}
+                    onChange={(e) =>
+                      updateDraft({
+                        tone: e.target.value as Tone,
+                        result: null,
+                        batchRows: [],
+                      })
+                    }
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
                   >
                     {TONES.map((t) => (
@@ -498,7 +507,13 @@ export default function Home() {
                   </label>
                   <select
                     value={language}
-                    onChange={(e) => updateDraft({ language: e.target.value })}
+                    onChange={(e) =>
+                      updateDraft({
+                        language: e.target.value,
+                        result: null,
+                        batchRows: [],
+                      })
+                    }
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
                   >
                     {LANGUAGES.map((lang) => (
