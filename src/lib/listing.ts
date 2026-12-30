@@ -189,16 +189,19 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
   const firstFact = facts[0] || "";
 
   const chinese = /^(chinese|中文|zh)/i.test(input.language);
+  const factHasAudience = Boolean(
+    audience && firstFact && (chinese ? firstFact.includes(audience) : firstFact.toLowerCase().includes(audience.toLowerCase())),
+  );
   const title = pickTitle(
     chinese
       ? [
-          audience && firstFact ? `${name}，适合${audience}，${firstFact}` : "",
+          audience && firstFact && !factHasAudience ? `${name}，适合${audience}，${firstFact}` : "",
           firstFact ? `${name}，${firstFact}` : "",
           audience ? `${name}，适合${audience}` : "",
           name,
         ]
       : [
-          audience && firstFact ? `${name} for ${audience}, ${firstFact}` : "",
+          audience && firstFact && !factHasAudience ? `${name} for ${audience}, ${firstFact}` : "",
           firstFact ? `${name}, ${firstFact}` : "",
           audience ? `${name} for ${audience}` : "",
           name,
@@ -227,12 +230,12 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
   const description = (
     chinese
       ? [
-          audience ? `${name}，适合${audience}。` : `${name}。`,
+          audience && !details.includes(audience) ? `${name}，适合${audience}。` : `${name}。`,
           details ? `卖家提供的信息：${withStop(details, "。")}` : "卖家还没有补充材质、尺寸或保养说明。",
           "发布前请核对每一条事实。这份草稿不会添加物流、包装或认证说法。",
         ]
       : [
-          audience ? `${name} is for ${audience}.` : `${name}.`,
+          audience && !details.toLowerCase().includes(audience.toLowerCase()) ? `${name} is for ${audience}.` : `${name}.`,
           details
             ? `Details from the seller: ${withStop(details, ".")}`
             : "The seller has not added materials, size, or care notes yet.",
