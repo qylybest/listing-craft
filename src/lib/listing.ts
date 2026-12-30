@@ -63,7 +63,12 @@ function cleanTag(raw: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s.-]/gu, " ")
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+}
+
+function withStop(text: string, stop: string): string {
+  return text.trim().replace(/[。．.!?！？]+$/g, "") + stop;
 }
 
 export function normalizeTags(tags: string[], platform: Platform): string[] {
@@ -120,8 +125,8 @@ export function buildPrompts(input: GenerateRequest): { system: string; user: st
 
 function phrases(text: string): string[] {
   return text
-    .split(/[,，、;/|]| and | with /i)
-    .map((part) => part.trim())
+    .split(/[,，、;/|。！？!?]| and | with |(?<!\d)\.(?!\d)/i)
+    .map((part) => part.trim().replace(/^[.。]+|[.。]+$/g, ""))
     .filter((part) => part.length >= 2);
 }
 
@@ -223,13 +228,13 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
     chinese
       ? [
           audience ? `${name}，适合${audience}。` : `${name}。`,
-          details ? `卖家提供的信息：${details}。` : "卖家还没有补充材质、尺寸或保养说明。",
+          details ? `卖家提供的信息：${withStop(details, "。")}` : "卖家还没有补充材质、尺寸或保养说明。",
           "发布前请核对每一条事实。这份草稿不会添加物流、包装或认证说法。",
         ]
       : [
           audience ? `${name} is for ${audience}.` : `${name}.`,
           details
-            ? `Details from the seller: ${details}.`
+            ? `Details from the seller: ${withStop(details, ".")}`
             : "The seller has not added materials, size, or care notes yet.",
           "Please confirm every fact before publishing. This draft does not add shipping, packaging, or certification claims.",
         ]
