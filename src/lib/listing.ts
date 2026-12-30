@@ -72,7 +72,8 @@ export function normalizeTags(tags: string[], platform: Platform): string[] {
   const seen = new Set<string>();
   const normalized: string[] = [];
   for (const raw of tags) {
-    const tag = fitToLimit(cleanTag(raw), limit);
+    const cleaned = cleanTag(raw);
+    const tag = cleaned.length <= limit ? cleaned : cleaned.includes(" ") ? "" : fitToLimit(cleaned, limit);
     if (tag && !seen.has(tag)) {
       seen.add(tag);
       normalized.push(tag);
@@ -129,11 +130,8 @@ function tagCandidates(input: GenerateRequest): string[] {
   const out: string[] = [];
   const push = (raw: string) => {
     const cleaned = cleanTag(raw);
+    // 超长的多词短语截断后会变成另一个意思，比如 made in small batches 变成 made in small。
     if (cleaned.length >= 2 && cleaned.length <= limit) out.push(cleaned);
-    else if (cleaned.length > limit) {
-      const fitted = fitToLimit(cleaned, limit);
-      if (fitted.length >= 2) out.push(fitted);
-    }
   };
 
   for (const phrase of phrases(input.details)) push(phrase);
