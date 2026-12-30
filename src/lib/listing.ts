@@ -266,8 +266,7 @@ export function parseBatchNotes(text: string): BatchProduct[] {
         audience: (parts.slice(2).join(" | ") || "").trim(),
       };
     })
-    .filter((item) => item.productName)
-    .slice(0, BATCH_LIMIT);
+    .filter((item) => item.productName);
 }
 
 function csvCell(value: string): string {

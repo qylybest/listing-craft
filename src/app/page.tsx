@@ -195,6 +195,12 @@ export default function Home() {
         setError("Paste at least one product. Use one line per product: name | details | audience");
         return;
       }
+      if (products.length > BATCH_LIMIT) {
+        setError(
+          `This batch has ${products.length} products. Remove ${products.length - BATCH_LIMIT} to stay within ${BATCH_LIMIT}.`,
+        );
+        return;
+      }
       if (checkoutReady && products.length > remaining) {
         setError(`Only ${remaining} free generations left. Reduce the batch or upgrade to Pro.`);
         return;
@@ -278,6 +284,7 @@ export default function Home() {
   }
 
   const titleMax = platform === "etsy" ? 140 : 70;
+  const batchCount = mode === "batch" ? parseBatchNotes(batchText).length : 0;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -417,9 +424,10 @@ export default function Home() {
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                     required
                   />
-                  <p className="mt-1.5 text-xs text-stone-500">
-                    Separate fields with | or a tab. Up to {BATCH_LIMIT} products. The CSV is
-                    for review and copy-paste, not an official Etsy or Shopify import file.
+                  <p className={`mt-1.5 text-xs ${batchCount > BATCH_LIMIT ? "text-red-700" : "text-stone-500"}`}>
+                    {batchCount > BATCH_LIMIT
+                      ? `${batchCount} products pasted. Remove ${batchCount - BATCH_LIMIT} to stay within ${BATCH_LIMIT}.`
+                      : `${batchCount} of ${BATCH_LIMIT} products. Separate fields with | or a tab. The CSV is for review and copy-paste, not an official Etsy or Shopify import file.`}
                   </p>
                 </div>
               ) : (
