@@ -660,9 +660,9 @@ export default function Home() {
                         <thead className="bg-stone-50 text-stone-500">
                           <tr>
                             <th className="px-3 py-2 font-medium">Product</th>
+                            <th className="px-3 py-2 font-medium">Copy</th>
                             <th className="px-3 py-2 font-medium">Title</th>
                             <th className="px-3 py-2 font-medium">Tags</th>
-                            <th className="px-3 py-2 font-medium">Copy</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -671,8 +671,6 @@ export default function Home() {
                               <td className="px-3 py-2 font-medium text-stone-900">
                                 {row.productName}
                               </td>
-                              <td className="px-3 py-2">{row.result.title}</td>
-                              <td className="px-3 py-2">{row.result.tags.join(", ")}</td>
                               <td className="px-3 py-2">
                                 <button
                                   type="button"
@@ -683,6 +681,8 @@ export default function Home() {
                                   {copiedKey === `batch-${index}` ? "Copied!" : "Copy listing"}
                                 </button>
                               </td>
+                              <td className="px-3 py-2">{row.result.title}</td>
+                              <td className="px-3 py-2">{row.result.tags.join(", ")}</td>
                             </tr>
                           ))}
                         </tbody>
