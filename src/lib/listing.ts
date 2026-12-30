@@ -124,10 +124,21 @@ export function buildPrompts(input: GenerateRequest): { system: string; user: st
 }
 
 function phrases(text: string): string[] {
-  return text
+  // 「Dishwasher safe? No」会被问号拆开，前半句单独贴出去就和卖家写的相反。
+  const joined = text.replace(
+    /[?？]\s*(no|nope|nah|不能|不行|不可以|不可|不是|没有|否)(?=$|[\s.。!！,，])/gi,
+    " $1",
+  );
+  return joined
     .split(/[,，、;/|。！？!?]| and | with |(?<!\d)\.(?!\d)/i)
     .map((part) => part.trim().replace(/^[.。]+|[.。]+$/g, ""))
     .filter((part) => part.length >= 2);
+}
+
+function negatedPhrase(phrase: string): boolean {
+  const text = phrase.trim();
+  // 「Dishwasher safe: no」拆成 dishwasher safe，贴出去就和卖家写的相反。
+  return /\b(not|no|nope|nah|without|never|cannot|can't)\b/i.test(text) || /(不能|不可|不要|没有|无法|不宜|不行|不可以|不是)/.test(text);
 }
 
 function tagCandidates(input: GenerateRequest): string[] {
@@ -141,17 +152,22 @@ function tagCandidates(input: GenerateRequest): string[] {
 
   for (const phrase of phrases(input.details)) push(phrase);
   const nameWords = cleanTag(input.productName).split(" ").filter(Boolean);
-  for (let size = 3; size >= 2; size--) {
-    for (let i = 0; i <= nameWords.length - size; i++) {
-      const gram = nameWords.slice(i, i + size);
-      if (gram.some((word) => TRAILING_WORDS.has(word))) continue;
-      push(gram.join(" "));
+  // 品名里的否定拆开后，dishwasher safe 会单独变成标签。
+  const nameNegated = negatedPhrase(input.productName);
+  if (!nameNegated) {
+    for (let size = 3; size >= 2; size--) {
+      for (let i = 0; i <= nameWords.length - size; i++) {
+        const gram = nameWords.slice(i, i + size);
+        if (gram.some((word) => TRAILING_WORDS.has(word))) continue;
+        push(gram.join(" "));
+      }
     }
   }
   for (const phrase of phrases(input.audience || "")) push(phrase);
   push(input.productName);
 
   for (const phrase of phrases(input.details)) {
+    if (negatedPhrase(phrase)) continue;
     const words = cleanTag(phrase).split(" ").filter(Boolean);
     for (let i = 0; i < words.length - 1; i++) {
       const left = words[i];
@@ -164,8 +180,10 @@ function tagCandidates(input: GenerateRequest): string[] {
     }
   }
   // 说明里的单词拆出来会变成 machine、food、inches 这种贴出去没用的标签。
-  for (const word of nameWords) {
-    if (word.length >= 4) push(word);
+  if (!nameNegated) {
+    for (const word of nameWords) {
+      if (word.length >= 4) push(word);
+    }
   }
   return out;
 }
