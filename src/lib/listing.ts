@@ -170,6 +170,13 @@ function tagCandidates(input: GenerateRequest): string[] {
   return out;
 }
 
+// 中文草稿里夹着英文受众时，适合home cooks 会粘成一个词，贴出去不好读。
+function zhFit(prefix: string, value: string, suffix = ""): string {
+  const left = /^[A-Za-z0-9]/.test(value) ? " " : "";
+  const right = suffix && /[A-Za-z0-9]$/.test(value) ? " " : "";
+  return `${prefix}${left}${value}${right}${suffix}`;
+}
+
 function pickTitle(candidates: string[], limit: number): string {
   const cleaned = candidates.map((item) => item.trim()).filter(Boolean);
   for (const candidate of cleaned) {
@@ -193,9 +200,9 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
   const title = pickTitle(
     chinese
       ? [
-          audience && firstFact && !factHasAudience ? `${name}，适合${audience}，${firstFact}` : "",
+          audience && firstFact && !factHasAudience ? `${name}，${zhFit("适合", audience)}，${firstFact}` : "",
           firstFact ? `${name}，${firstFact}` : "",
-          audience ? `${name}，适合${audience}` : "",
+          audience ? `${name}，${zhFit("适合", audience)}` : "",
           name,
         ]
       : [
@@ -211,9 +218,9 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
     chinese
       ? [
           firstFact ? `${name}：${firstFact}` : name,
-          facts[1] || (audience ? `适合${audience}` : name),
+          facts[1] || (audience ? zhFit("适合", audience) : name),
           facts[2] || (facts.length ? "没有写到的材质、尺寸或保养，发布前请补上" : details ? fitToLimit(details, 90) : "发布前请补上材质、尺寸和保养说明"),
-          facts[3] || (audience ? `给${audience}的实用选择` : "发布前请核对上面的商品信息"),
+          facts[3] || (audience ? zhFit("给", audience, "的实用选择") : "发布前请核对上面的商品信息"),
           facts[4] || "这份草稿只用了你填写的内容。和店铺不符的句子请改掉。",
         ]
       : [
@@ -228,7 +235,7 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
   const description = (
     chinese
       ? [
-          audience && !details.includes(audience) ? `${name}，适合${audience}。` : `${name}。`,
+          audience && !details.includes(audience) ? `${name}，${zhFit("适合", audience)}。` : `${name}。`,
           details ? `卖家提供的信息：${withStop(details, "。")}` : "卖家还没有补充材质、尺寸或保养说明。",
           "发布前请核对每一条事实。这份草稿不会添加物流、包装或认证说法。",
         ]
