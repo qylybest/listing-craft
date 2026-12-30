@@ -212,14 +212,14 @@ export function buildDemoListing(input: GenerateRequest): ListingResult {
       ? [
           firstFact ? `${name}：${firstFact}` : name,
           facts[1] || (audience ? `适合${audience}` : name),
-          facts[2] || (details ? fitToLimit(details, 90) : "发布前请补上材质、尺寸和保养说明"),
+          facts[2] || (facts.length ? "没有写到的材质、尺寸或保养，发布前请补上" : details ? fitToLimit(details, 90) : "发布前请补上材质、尺寸和保养说明"),
           facts[3] || (audience ? `给${audience}的实用选择` : "发布前请核对上面的商品信息"),
           facts[4] || "这份草稿只用了你填写的内容。和店铺不符的句子请改掉。",
         ]
       : [
           firstFact ? `${name}: ${firstFact}` : name,
           facts[1] || (audience ? `Made with ${audience} in mind` : `Listed as ${name}`),
-          facts[2] || (details ? fitToLimit(details, 90) : "Add materials, size, and care notes before publishing"),
+          facts[2] || (facts.length ? "Add materials, size, or care notes that are not listed above" : details ? fitToLimit(details, 90) : "Add materials, size, and care notes before publishing"),
           facts[3] || (audience ? `A practical choice for ${audience}` : "Check the details above before you publish"),
           facts[4] || "This draft only uses the notes you entered. Edit anything that is not true for your shop.",
         ]
