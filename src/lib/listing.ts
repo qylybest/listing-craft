@@ -151,9 +151,6 @@ function tagCandidates(input: GenerateRequest): string[] {
   for (const phrase of phrases(input.audience || "")) push(phrase);
   push(input.productName);
 
-  const detailWords = cleanTag(input.details)
-    .split(" ")
-    .filter((word) => word.length >= 3);
   for (const phrase of phrases(input.details)) {
     const words = cleanTag(phrase).split(" ").filter(Boolean);
     for (let i = 0; i < words.length - 1; i++) {
@@ -166,7 +163,8 @@ function tagCandidates(input: GenerateRequest): string[] {
       push(`${left} ${right}`);
     }
   }
-  for (const word of [...nameWords, ...detailWords]) {
+  // 说明里的单词拆出来会变成 machine、food、inches 这种贴出去没用的标签。
+  for (const word of nameWords) {
     if (word.length >= 4) push(word);
   }
   return out;
