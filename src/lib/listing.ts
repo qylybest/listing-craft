@@ -147,11 +147,15 @@ function tagCandidates(input: GenerateRequest): string[] {
 
   for (const phrase of phrases(input.details)) push(phrase);
   const nameWords = cleanTag(input.productName).split(" ").filter(Boolean);
-  for (let size = 3; size >= 2; size--) {
-    for (let i = 0; i <= nameWords.length - size; i++) {
-      const gram = nameWords.slice(i, i + size);
-      if (gram.some((word) => TRAILING_WORDS.has(word))) continue;
-      push(gram.join(" "));
+  // 品名里的否定拆开后，dishwasher safe 会单独变成标签。
+  const nameNegated = negatedPhrase(input.productName);
+  if (!nameNegated) {
+    for (let size = 3; size >= 2; size--) {
+      for (let i = 0; i <= nameWords.length - size; i++) {
+        const gram = nameWords.slice(i, i + size);
+        if (gram.some((word) => TRAILING_WORDS.has(word))) continue;
+        push(gram.join(" "));
+      }
     }
   }
   for (const phrase of phrases(input.audience || "")) push(phrase);
@@ -171,8 +175,10 @@ function tagCandidates(input: GenerateRequest): string[] {
     }
   }
   // 说明里的单词拆出来会变成 machine、food、inches 这种贴出去没用的标签。
-  for (const word of nameWords) {
-    if (word.length >= 4) push(word);
+  if (!nameNegated) {
+    for (const word of nameWords) {
+      if (word.length >= 4) push(word);
+    }
   }
   return out;
 }
