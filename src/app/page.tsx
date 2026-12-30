@@ -479,7 +479,6 @@ export default function Home() {
                     onChange={(e) => updateDraft({ batchText: e.target.value })}
                     placeholder={"Product name | materials, size, features | audience"}
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
-                    required
                   />
                   <p className={`mt-1.5 text-xs ${batchCount > BATCH_LIMIT || batchInspect.missingNameLines.length > 0 ? "text-red-700" : "text-stone-500"}`}>
                     {batchInspect.missingNameLines.length > 0
@@ -501,7 +500,6 @@ export default function Home() {
                       onChange={(e) => updateDraft({ productName: e.target.value })}
                       placeholder="e.g. Personalized Leather Keychain"
                       className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
-                      required
                     />
                   </div>
 
@@ -533,7 +531,7 @@ export default function Home() {
                 </>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-stone-600 mb-1.5">
                     Tone
