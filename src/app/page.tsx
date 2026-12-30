@@ -13,8 +13,40 @@ import {
 
 const FREE_LIMIT = 3;
 const STORAGE_KEY = "listingcraft_free_used";
+const DRAFT_KEY = "listingcraft_draft";
 const CHECKOUT_URL = process.env.NEXT_PUBLIC_CHECKOUT_URL?.trim() || "";
 const checkoutReady = /^https?:\/\//.test(CHECKOUT_URL);
+
+type SavedDraft = {
+  platform: Platform;
+  mode: "single" | "batch";
+  productName: string;
+  details: string;
+  audience: string;
+  batchText: string;
+  tone: Tone;
+  language: string;
+  result: ListingResult | null;
+  batchRows: Array<{ productName: string; result: ListingResult }>;
+};
+
+const EMPTY_DRAFT: SavedDraft = {
+  platform: "etsy",
+  mode: "single",
+  productName: "",
+  details: "",
+  audience: "",
+  batchText: "",
+  tone: "warm-handmade",
+  language: "English",
+  result: null,
+  batchRows: [],
+};
+
+let draftCache: { raw: string | null; value: SavedDraft | null } = {
+  raw: null,
+  value: null,
+};
 
 const TONES: Array<{ value: Tone; label: string }> = [
   { value: "warm-handmade", label: "Warm & Handmade" },
@@ -34,29 +66,74 @@ function readUsedCount() {
   return Number.isNaN(saved) ? 0 : saved;
 }
 
+function readDraft(): SavedDraft | null {
+  const raw = window.localStorage.getItem(DRAFT_KEY);
+  if (raw === draftCache.raw) return draftCache.value;
+  if (!raw) {
+    draftCache = { raw, value: null };
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedDraft>;
+    const value: SavedDraft = {
+      ...EMPTY_DRAFT,
+      ...parsed,
+      batchRows: Array.isArray(parsed.batchRows) ? parsed.batchRows : [],
+    };
+    draftCache = { raw, value };
+    return value;
+  } catch {
+    draftCache = { raw, value: null };
+    return null;
+  }
+}
+
+function writeDraft(draft: SavedDraft) {
+  const raw = JSON.stringify(draft);
+  window.localStorage.setItem(DRAFT_KEY, raw);
+  draftCache = { raw, value: draft };
+}
+
 export default function Home() {
-  const [platform, setPlatform] = useState<Platform>("etsy");
-  const [mode, setMode] = useState<"single" | "batch">("single");
-  const [productName, setProductName] = useState("");
-  const [details, setDetails] = useState("");
-  const [audience, setAudience] = useState("");
-  const [batchText, setBatchText] = useState("");
-  const [tone, setTone] = useState<Tone>("warm-handmade");
-  const [language, setLanguage] = useState("English");
+  const storedDraft = useSyncExternalStore(subscribeUsedCount, readDraft, () => null);
+  const [liveDraft, setLiveDraft] = useState<SavedDraft | null>(null);
+  const draft = liveDraft ?? storedDraft ?? EMPTY_DRAFT;
+  const {
+    platform,
+    mode,
+    productName,
+    details,
+    audience,
+    batchText,
+    tone,
+    language,
+    result,
+    batchRows,
+  } = draft;
 
   const [loading, setLoading] = useState(false);
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ListingResult | null>(null);
-  const [batchRows, setBatchRows] = useState<
-    Array<{ productName: string; result: ListingResult }>
-  >([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const storedUsedCount = useSyncExternalStore(subscribeUsedCount, readUsedCount, () => 0);
   const [usedCount, setUsedCount] = useState<number | null>(null);
   const currentUsed = usedCount ?? storedUsedCount;
 
   const remaining = Math.max(0, FREE_LIMIT - currentUsed);
+  const restored = !liveDraft && Boolean(storedDraft);
+
+  function updateDraft(patch: Partial<SavedDraft>) {
+    const next = { ...draft, ...patch };
+    setLiveDraft(next);
+    writeDraft(next);
+  }
+
+  function clearDraft() {
+    window.localStorage.removeItem(DRAFT_KEY);
+    draftCache = { raw: null, value: null };
+    setLiveDraft(EMPTY_DRAFT);
+    setError(null);
+  }
 
   async function generateOne(input: {
     productName: string;
@@ -125,18 +202,18 @@ export default function Home() {
 
       setLoading(true);
       setError(null);
-      setBatchRows([]);
+      updateDraft({ batchRows: [] });
       const rows: Array<{ productName: string; result: ListingResult }> = [];
       try {
         for (const [index, product] of products.entries()) {
           setBatchProgress(`Generating ${index + 1} of ${products.length}`);
           const listing = await generateOne(product);
           rows.push({ productName: product.productName, result: listing });
-          setBatchRows([...rows]);
+          updateDraft({ batchRows: [...rows] });
         }
         bumpUsage(rows.length);
       } catch (err) {
-        setBatchRows(rows);
+        updateDraft({ batchRows: rows });
         bumpUsage(rows.length);
         setError(err instanceof Error ? err.message : "Something went wrong.");
       } finally {
@@ -155,7 +232,7 @@ export default function Home() {
     setError(null);
     try {
       const data = await generateOne({ productName, details, audience });
-      setResult(data);
+      updateDraft({ result: data });
       bumpUsage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -175,28 +252,29 @@ export default function Home() {
   }
 
   function fillExample() {
-    setMode("single");
-    setPlatform("etsy");
-    setProductName("Speckled Ceramic Pour-Over Coffee Dripper");
-    setDetails(
-      "Wheel-thrown stoneware, matte cream glaze, fits standard V60 #02 paper filters, dishwasher safe, 4.5 inch diameter",
-    );
-    setAudience("specialty coffee lovers and minimalist kitchen owners");
-    setTone("warm-handmade");
-    setLanguage("English");
+    updateDraft({
+      mode: "single",
+      platform: "etsy",
+      productName: "Speckled Ceramic Pour-Over Coffee Dripper",
+      details:
+        "Wheel-thrown stoneware, matte cream glaze, fits standard V60 #02 paper filters, dishwasher safe, 4.5 inch diameter",
+      audience: "specialty coffee lovers and minimalist kitchen owners",
+      tone: "warm-handmade",
+      language: "English",
+    });
   }
 
   function fillBatchExample() {
-    setMode("batch");
-    setPlatform("etsy");
-    setBatchText(
-      [
+    updateDraft({
+      mode: "batch",
+      platform: "etsy",
+      batchText: [
         "Speckled Ceramic Pour-Over Coffee Dripper | Wheel-thrown stoneware, matte cream glaze, fits standard V60 #02 paper filters, dishwasher safe, 4.5 inch diameter | specialty coffee lovers",
         "Linen Apron with Front Pocket | Washed linen, adjustable neck strap, front pocket, natural oat color | home bakers and gift shoppers",
       ].join("\n"),
-    );
-    setTone("warm-handmade");
-    setLanguage("English");
+      tone: "warm-handmade",
+      language: "English",
+    });
   }
 
   const titleMax = platform === "etsy" ? 140 : 70;
@@ -263,13 +341,22 @@ export default function Home() {
             >
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-stone-900">Product Details</h2>
-                <button
-                  type="button"
-                  onClick={mode === "batch" ? fillBatchExample : fillExample}
-                  className="text-xs text-orange-600 hover:text-orange-700 font-medium"
-                >
-                  Load example
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={clearDraft}
+                    className="text-xs text-stone-500 hover:text-stone-700 font-medium"
+                  >
+                    Clear draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={mode === "batch" ? fillBatchExample : fillExample}
+                    className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                  >
+                    Load example
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -282,7 +369,7 @@ export default function Home() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setMode(value)}
+                    onClick={() => updateDraft({ mode: value })}
                     className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
                       mode === value
                         ? "border-orange-600 bg-orange-50 text-orange-700"
@@ -304,7 +391,7 @@ export default function Home() {
                     <button
                       key={p}
                       type="button"
-                      onClick={() => setPlatform(p)}
+                      onClick={() => updateDraft({ platform: p })}
                       className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition ${
                         platform === p
                           ? "border-orange-600 bg-orange-50 text-orange-700"
@@ -325,7 +412,7 @@ export default function Home() {
                   <textarea
                     rows={8}
                     value={batchText}
-                    onChange={(e) => setBatchText(e.target.value)}
+                    onChange={(e) => updateDraft({ batchText: e.target.value })}
                     placeholder={"Product name | materials, size, features | audience"}
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                     required
@@ -344,7 +431,7 @@ export default function Home() {
                     <input
                       type="text"
                       value={productName}
-                      onChange={(e) => setProductName(e.target.value)}
+                      onChange={(e) => updateDraft({ productName: e.target.value })}
                       placeholder="e.g. Personalized Leather Keychain"
                       className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                       required
@@ -358,7 +445,7 @@ export default function Home() {
                     <textarea
                       rows={3}
                       value={details}
-                      onChange={(e) => setDetails(e.target.value)}
+                      onChange={(e) => updateDraft({ details: e.target.value })}
                       placeholder="e.g. Full-grain veg-tanned leather, brass clasp, custom initials up to 6 letters, gift box included"
                       className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                     />
@@ -371,7 +458,7 @@ export default function Home() {
                     <input
                       type="text"
                       value={audience}
-                      onChange={(e) => setAudience(e.target.value)}
+                      onChange={(e) => updateDraft({ audience: e.target.value })}
                       placeholder="e.g. Father's Day shoppers, minimalist EDC fans"
                       className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                     />
@@ -386,7 +473,7 @@ export default function Home() {
                   </label>
                   <select
                     value={tone}
-                    onChange={(e) => setTone(e.target.value as Tone)}
+                    onChange={(e) => updateDraft({ tone: e.target.value as Tone })}
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
                   >
                     {TONES.map((t) => (
@@ -403,7 +490,7 @@ export default function Home() {
                   </label>
                   <select
                     value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
+                    onChange={(e) => updateDraft({ language: e.target.value })}
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
                   >
                     {LANGUAGES.map((lang) => (
@@ -414,6 +501,12 @@ export default function Home() {
                   </select>
                 </div>
               </div>
+
+              {restored && (
+                <p className="text-xs text-stone-500">
+                  Restored the draft saved in this browser. Clear draft to start over.
+                </p>
+              )}
 
               {error && (
                 <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
