@@ -129,7 +129,12 @@ function tagCandidates(input: GenerateRequest): string[] {
     .split(" ")
     .filter((word) => word.length >= 3);
   for (let i = 0; i < detailWords.length - 1; i++) {
-    push(`${detailWords[i]} ${detailWords[i + 1]}`);
+    const left = detailWords[i];
+    const right = detailWords[i + 1];
+    const numeric = (word: string) => /^\d+([.-]\d+)?$/.test(word);
+    const cjk = (word: string) => /\p{Script=Han}/u.test(word);
+    if (numeric(left) || numeric(right) || (cjk(left) && cjk(right))) continue;
+    push(`${left} ${right}`);
   }
   for (const word of [...nameWords, ...detailWords]) {
     if (word.length >= 4) push(word);
