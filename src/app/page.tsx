@@ -28,6 +28,7 @@ type SavedDraft = {
   language: string;
   result: ListingResult | null;
   batchRows: Array<{ productName: string; result: ListingResult }>;
+  sourceKey: string;
 };
 
 const EMPTY_DRAFT: SavedDraft = {
@@ -41,7 +42,29 @@ const EMPTY_DRAFT: SavedDraft = {
   language: "English",
   result: null,
   batchRows: [],
+  sourceKey: "",
 };
+
+function listingSource(draft: SavedDraft): string {
+  if (draft.mode === "batch") {
+    return JSON.stringify({
+      platform: draft.platform,
+      mode: draft.mode,
+      batchText: draft.batchText,
+      tone: draft.tone,
+      language: draft.language,
+    });
+  }
+  return JSON.stringify({
+    platform: draft.platform,
+    mode: draft.mode,
+    productName: draft.productName,
+    details: draft.details,
+    audience: draft.audience,
+    tone: draft.tone,
+    language: draft.language,
+  });
+}
 
 let draftCache: { raw: string | null; value: SavedDraft | null } = {
   raw: null,
@@ -80,6 +103,9 @@ function readDraft(): SavedDraft | null {
       ...parsed,
       batchRows: Array.isArray(parsed.batchRows) ? parsed.batchRows : [],
     };
+    if ((value.result || value.batchRows.length > 0) && !value.sourceKey) {
+      value.sourceKey = listingSource(value);
+    }
     draftCache = { raw, value };
     return value;
   } catch {
@@ -109,6 +135,7 @@ export default function Home() {
     language,
     result,
     batchRows,
+    sourceKey,
   } = draft;
 
   const [loading, setLoading] = useState(false);
@@ -121,6 +148,10 @@ export default function Home() {
 
   const remaining = Math.max(0, FREE_LIMIT - currentUsed);
   const restored = !liveDraft && Boolean(storedDraft);
+  const stale =
+    Boolean(sourceKey) &&
+    sourceKey !== listingSource(draft) &&
+    (mode === "batch" ? batchRows.length > 0 : Boolean(result));
 
   function updateDraft(patch: Partial<SavedDraft>) {
     const next = { ...draft, ...patch };
@@ -170,6 +201,10 @@ export default function Home() {
     rows: Array<{ productName: string; result: ListingResult }>,
     filename: string,
   ) {
+    if (stale) {
+      setError("Notes changed. Generate again before you download.");
+      return;
+    }
     const csv = listingsToCsv(
       rows.map((row) => ({ platform, productName: row.productName, result: row.result })),
     );
@@ -208,18 +243,19 @@ export default function Home() {
 
       setLoading(true);
       setError(null);
-      updateDraft({ batchRows: [] });
+      const sourceKey = listingSource(draft);
+      updateDraft({ batchRows: [], sourceKey });
       const rows: Array<{ productName: string; result: ListingResult }> = [];
       try {
         for (const [index, product] of products.entries()) {
           setBatchProgress(`Generating ${index + 1} of ${products.length}`);
           const listing = await generateOne(product);
           rows.push({ productName: product.productName, result: listing });
-          updateDraft({ batchRows: [...rows] });
+          updateDraft({ batchRows: [...rows], sourceKey });
         }
         bumpUsage(rows.length);
       } catch (err) {
-        updateDraft({ batchRows: rows });
+        updateDraft({ batchRows: rows, sourceKey });
         bumpUsage(rows.length);
         setError(err instanceof Error ? err.message : "Something went wrong.");
       } finally {
@@ -238,7 +274,7 @@ export default function Home() {
     setError(null);
     try {
       const data = await generateOne({ productName, details, audience });
-      updateDraft({ result: data });
+      updateDraft({ result: data, sourceKey: listingSource(draft) });
       bumpUsage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -248,6 +284,10 @@ export default function Home() {
   }
 
   async function copyText(key: string, text: string) {
+    if (stale) {
+      setError("Notes changed. Generate again before you copy.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
@@ -400,7 +440,7 @@ export default function Home() {
                       type="button"
                       onClick={() => {
                         if (p === platform) return;
-                        updateDraft({ platform: p, result: null, batchRows: [] });
+                        updateDraft({ platform: p, result: null, batchRows: [], sourceKey: "" });
                       }}
                       className={`rounded-lg border px-3 py-2 text-sm font-medium capitalize transition ${
                         platform === p
@@ -489,6 +529,7 @@ export default function Home() {
                         tone: e.target.value as Tone,
                         result: null,
                         batchRows: [],
+                        sourceKey: "",
                       })
                     }
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
@@ -512,6 +553,7 @@ export default function Home() {
                         language: e.target.value,
                         result: null,
                         batchRows: [],
+                        sourceKey: "",
                       })
                     }
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
@@ -581,12 +623,18 @@ export default function Home() {
                       </p>
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() => downloadCsv(batchRows, `listingcraft-${platform}-batch.csv`)}
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         Download CSV
                       </button>
                     </div>
+                    {stale && (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        Notes changed. Generate again before you copy or download.
+                      </p>
+                    )}
                     <p className="text-xs text-stone-500">
                       Review every row before publishing. This file is not an official shop
                       import template.
@@ -631,29 +679,39 @@ export default function Home() {
               ) : (
                 <div className="space-y-6">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-stone-700">Ready to paste</p>
+                    <p className="text-sm font-medium text-stone-700">
+                      {stale ? "Notes changed" : "Ready to paste"}
+                    </p>
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() =>
                           downloadCsv(
                             [{ productName: productName || result.title, result }],
                             `listingcraft-${platform}.csv`,
                           )
                         }
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         Download CSV
                       </button>
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() => copyText("all", formatListing(result))}
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         {copiedKey === "all" ? "Copied listing!" : "Copy entire listing"}
                       </button>
                     </div>
                   </div>
+
+                  {stale && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800">
+                      Notes changed. Generate again before you copy or download.
+                    </div>
+                  )}
 
                   {result.demo && (
                     <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-800">
@@ -676,8 +734,9 @@ export default function Home() {
                       </span>
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() => copyText("title", result.title)}
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         {copiedKey === "title" ? "Copied!" : "Copy"}
                       </button>
@@ -695,13 +754,14 @@ export default function Home() {
                       </span>
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() =>
                           copyText(
                             "bullets",
                             result.bullets.map((b) => `• ${b}`).join("\n"),
                           )
                         }
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         {copiedKey === "bullets" ? "Copied!" : "Copy all"}
                       </button>
@@ -721,8 +781,9 @@ export default function Home() {
                       </span>
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() => copyText("desc", result.description)}
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         {copiedKey === "desc" ? "Copied!" : "Copy"}
                       </button>
@@ -742,8 +803,9 @@ export default function Home() {
                       </span>
                       <button
                         type="button"
+                        disabled={stale}
                         onClick={() => copyText("tags", result.tags.join(", "))}
-                        className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                        className="text-xs text-orange-600 hover:text-orange-700 font-medium disabled:text-stone-400"
                       >
                         {copiedKey === "tags" ? "Copied!" : "Copy CSV"}
                       </button>
