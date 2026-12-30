@@ -124,7 +124,12 @@ export function buildPrompts(input: GenerateRequest): { system: string; user: st
 }
 
 function phrases(text: string): string[] {
-  return text
+  // 「Dishwasher safe? No」会被问号拆开，前半句单独贴出去就和卖家写的相反。
+  const joined = text.replace(
+    /[?？]\s*(no|nope|nah|不能|不行|不可以|不可|不是|没有|否)(?=$|[\s.。!！,，])/gi,
+    " $1",
+  );
+  return joined
     .split(/[,，、;/|。！？!?]| and | with |(?<!\d)\.(?!\d)/i)
     .map((part) => part.trim().replace(/^[.。]+|[.。]+$/g, ""))
     .filter((part) => part.length >= 2);
