@@ -387,8 +387,8 @@ export default function Home() {
             Turn rough product notes into SEO-ready listings in 10 seconds
           </h1>
           <p className="mt-4 text-base sm:text-lg text-stone-600 max-w-2xl mx-auto">
-            Generate character-compliant titles, all 13 Etsy tags, benefit-driven bullets,
-            and meta SEO copy — ready to paste straight into your shop.
+            Generate character-compliant titles, Etsy tags within the 20-character limit,
+            benefit-driven bullets, and meta SEO copy — ready to paste straight into your shop.
           </p>
         </section>
 
