@@ -5,7 +5,7 @@ import {
   BATCH_LIMIT,
   formatListing,
   listingsToCsv,
-  parseBatchNotes,
+  inspectBatchNotes,
   type ListingResult,
   type Platform,
   type Tone,
@@ -225,7 +225,16 @@ export default function Home() {
     }
 
     if (mode === "batch") {
-      const products = parseBatchNotes(batchText);
+      const batch = inspectBatchNotes(batchText);
+      const products = batch.products;
+      if (batch.missingNameLines.length > 0) {
+        setError(
+          batch.missingNameLines.length === 1
+            ? `Line ${batch.missingNameLines[0]} has no product name. Start each line with the product name.`
+            : `Lines ${batch.missingNameLines.join(", ")} have no product name. Start each line with the product name.`,
+        );
+        return;
+      }
       if (products.length === 0) {
         setError("Paste at least one product. Use one line per product: name | details | audience");
         return;
@@ -324,7 +333,12 @@ export default function Home() {
   }
 
   const titleMax = platform === "etsy" ? 140 : 70;
-  const batchCount = mode === "batch" ? parseBatchNotes(batchText).length : 0;
+  const batchInspect = mode === "batch" ? inspectBatchNotes(batchText) : { products: [], missingNameLines: [] };
+  const batchCount = batchInspect.products.length;
+  const missingNameMessage =
+    batchInspect.missingNameLines.length === 1
+      ? `Line ${batchInspect.missingNameLines[0]} has no product name. Start each line with the product name.`
+      : `Lines ${batchInspect.missingNameLines.join(", ")} have no product name. Start each line with the product name.`;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -467,10 +481,12 @@ export default function Home() {
                     className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none"
                     required
                   />
-                  <p className={`mt-1.5 text-xs ${batchCount > BATCH_LIMIT ? "text-red-700" : "text-stone-500"}`}>
-                    {batchCount > BATCH_LIMIT
-                      ? `${batchCount} products pasted. Remove ${batchCount - BATCH_LIMIT} to stay within ${BATCH_LIMIT}.`
-                      : `${batchCount} of ${BATCH_LIMIT} products. Separate fields with | or a tab. The CSV is for review and copy-paste, not an official Etsy or Shopify import file.`}
+                  <p className={`mt-1.5 text-xs ${batchCount > BATCH_LIMIT || batchInspect.missingNameLines.length > 0 ? "text-red-700" : "text-stone-500"}`}>
+                    {batchInspect.missingNameLines.length > 0
+                      ? missingNameMessage
+                      : batchCount > BATCH_LIMIT
+                        ? `${batchCount} products pasted. Remove ${batchCount - BATCH_LIMIT} to stay within ${BATCH_LIMIT}.`
+                        : `${batchCount} of ${BATCH_LIMIT} products. Separate fields with | or a tab. The CSV is for review and copy-paste, not an official Etsy or Shopify import file.`}
                   </p>
                 </div>
               ) : (

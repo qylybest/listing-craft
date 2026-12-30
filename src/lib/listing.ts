@@ -254,19 +254,31 @@ export interface BatchProduct {
 export const BATCH_LIMIT = 20;
 
 export function parseBatchNotes(text: string): BatchProduct[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const parts = line.includes("\t") ? line.split("\t") : line.split("|");
-      return {
-        productName: (parts[0] || "").trim(),
-        details: (parts[1] || "").trim(),
-        audience: (parts.slice(2).join(" | ") || "").trim(),
-      };
-    })
-    .filter((item) => item.productName);
+  return inspectBatchNotes(text).products;
+}
+
+export function inspectBatchNotes(text: string): {
+  products: BatchProduct[];
+  missingNameLines: number[];
+} {
+  const products: BatchProduct[] = [];
+  const missingNameLines: number[] = [];
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) return;
+    const parts = line.includes("\t") ? line.split("\t") : line.split("|");
+    const productName = (parts[0] || "").trim();
+    if (!productName) {
+      missingNameLines.push(index + 1);
+      return;
+    }
+    products.push({
+      productName,
+      details: (parts[1] || "").trim(),
+      audience: (parts.slice(2).join(" | ") || "").trim(),
+    });
+  });
+  return { products, missingNameLines };
 }
 
 function csvCell(value: string): string {
